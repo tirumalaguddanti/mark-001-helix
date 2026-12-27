@@ -1,17 +1,24 @@
+from uuid import uuid4
 from pathlib import Path
-from typing import Optional
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 @dataclass
 class IngestionMetadata:
-    file_name: str
-    file_path: Path
-    file_format: str
-    compression: Optional[str]
-    file_size_bytes: int
+    ingestion_id: str
+    workflow_type: str
+    input_location: Path
+    ingestion_timestamp: datetime
 
-    sample_name: str
-    sample_number: Optional[int]
-    lane: Optional[str]
-    read_type: Optional[str]
-    chunk_number: Optional[str]
+    @classmethod
+    def create(
+            cls,
+            workflow_type: str,
+            input_location: Path,
+    ):
+        return cls(
+            ingestion_id = str(uuid4()),
+            workflow_type = workflow_type,
+            input_location = input_location,
+            ingestion_timestamp = datetime.now(timezone.utc),
+        )

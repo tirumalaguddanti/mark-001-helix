@@ -1,26 +1,21 @@
 from typing import Optional
 from dataclasses import dataclass, field
 
-from models.ingestion_metadata import IngestionMetadata
-
-@dataclass
-class ValidationIssue:
-    record_number: int
-    errors: list[str]
+from ingestion_metadata import IngestionMetadata
+from validation_result import ValidationResult
 
 
 @dataclass
 class IngestionResult:
     metadata: IngestionMetadata
 
-    total_records: int = 0
-    valid_records: int = 0
-    invalid_records: int = 0
+    total_fields: int = 0
+    accepted_files: int = 0
+    rejected_files: int = 0
 
-    validation_errors: list[ValidationIssue] = field(default_factory=list)
+    validation_results: list[ValidationResult] = field(
+        default_factory=list
+    )
 
     processing_status: str = "PENDING"
-    validation_status: str = "NOT_RUN"
-
     processing_time_seconds: Optional[float] = None
-

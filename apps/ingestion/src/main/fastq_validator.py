@@ -1,63 +1,77 @@
-import re
-from typing import Sequence
+from pyspark.sql import DataFrame
+from pyspark.sql import functions as F
 
-VALID_NUCLEOTIDES = set("ACGTNRYSWKMBDHV")
 
-MIN_QUALITY_ASCII = 33
-MAX_QUALITY_ASCII = 126
+VALID_NUCLEOTIDE_PATTERN = "^[ACGTNRYSWKMBDHV]+$"
+VALID_QUALITY_PATTERN = "^[!-~]+$"
 
-def validate_fastq_record(record: Sequence[str]) -> list[str]:
-    """
-    Validate a single four-line FASTQ record
-    Args:
-        record:
 
-    Returns:
-        An empty list if the record is valid
-        A list of validation errors otherwise
-    """
+def validate_fastq_records(
+    fastq_df: DataFrame,
+) -> DataFrame:
 
-    errors = []
+    validated_df = (
+        fastq_df
 
-    # 1. Check record structure
-    if len(record) != 3:
-        return [
-            f"Invalid record structure: expected 3 lines, got {len(record)}"
-        ]
-    header, sequence, quality = record
-
-    # 2. Validate header
-    if not re.match(r"^[A-Za-z0-9]", header):
-        errors.append("Invalid FASTQ header: must start with `A-Za-z0-9`")
-
-    if len(header) <= 1:
-        errors.append("Invalid header: sequence identifier is missing")
-
-    # 3. Validate sequence
-    if not sequence:
-        errors.append("Invalid sequence: sequence cannot be empty")
-    else:
-        invalid_bases = set(sequence.upper()) - VALID_NUCLEOTIDES
-
-        if invalid_bases:
-            errors.append(f"Invalid nucleotide characters: {sorted(invalid_bases)}")
-
-    # 4. Validate quality
-    if not quality:
-        errors.append("Invalid quality: quality string cannot be empty")
-    else:
-        invalid_quality = [
-            char for char in quality
-            if not MIN_QUALITY_ASCII <= ord(char) <= MAX_QUALITY_ASCII
-        ]
-
-        if invalid_quality:
-            errors.append("Invalid quality: contains non-printable characters")
-
-    # 5. Validate sequence and quality lengths
-    if len(sequence) != len(quality):
-        errors.append(
-            f"Sequence and quality length mismatch: "
-            f"Sequence = {len(sequence)}, quality = {len(quality)}"
+        # Validate header
+        .withColumn(
+            "header_valid",
+            F.col("header").isNotNull()
+            & (F.length("header") > 0),
         )
-    return errors
+
+        # Validate nucleotide characters
+        .withColumn(
+            "sequence_valid",
+            F.upper("sequence").rlike(
+                VALID_NUCLEOTIDE_PATTERN
+            ),
+        )
+
+        # Validate quality characters
+        .withColumn(
+            "quality_valid",
+            F.col("quality").rlike(
+                VALID_QUALITY_PATTERN
+            ),
+        )
+
+        # Validate sequence and quality lengths
+        .withColumn(
+            "length_valid",
+            F.length("sequence") == F.length("quality"),
+        )
+
+        # Overall record status
+        .withColumn(
+            "is_valid",
+            F.col("header_valid")
+            & F.col("sequence_valid")
+            & F.col("quality_valid")
+            & F.col("length_valid"),
+        )
+    )
+
+    return validated_df
+
+
+def generate_validation_summary(
+    validated_df: DataFrame,
+) -> DataFrame:
+
+    return (
+        validated_df
+        .filter(F.col("parse_error").isNull())
+        .groupBy("file_path")
+        .agg(
+            F.count("*").alias("total_records"),
+
+            F.sum(
+                F.col("is_valid").cast("long")
+            ).alias("valid_records"),
+
+            F.sum(
+                (~F.col("is_valid")).cast("long")
+            ).alias("invalid_records"),
+        )
+    )

@@ -1,6 +1,6 @@
 import pytest
 from pathlib import Path
-from apps.ingestion.src.main.fastq_reader import read_fastq
+from apps.ingestion.src.utilities.fastq_reader import read_fastq
 
 # Project root directory
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
