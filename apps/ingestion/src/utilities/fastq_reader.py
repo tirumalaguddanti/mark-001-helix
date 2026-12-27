@@ -1,5 +1,5 @@
 from typing import Iterator, TextIO
-from file_opener import open_file
+from apps.ingestion.src.utilities.file_opener import open_file
 
 from Bio.SeqIO.QualityIO import FastqGeneralIterator
 

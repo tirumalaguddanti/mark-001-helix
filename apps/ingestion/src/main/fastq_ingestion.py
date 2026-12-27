@@ -7,10 +7,11 @@ from pyspark.sql.types import (
     StructType,
     StructField,
     StringType,
-    LongType
+    LongType,
+    IntegerType
 )
 
-from fastq_validator import (
+from apps.ingestion.src.main.fastq_validator import (
     validate_fastq_records,
     generate_validation_summary
 )
@@ -48,6 +49,21 @@ def ingest_fastq_files(
         num_partitions
     )
 
+    FILE_METADATA_SCHEMA = StructType([
+        StructField("file_id", StringType(), False),
+        StructField("ingestion_id", StringType(), False),
+        StructField("file_name", StringType(), False),
+        StructField("file_path", StringType(), False),
+        StructField("file_format", StringType(), False),
+        StructField("compression", StringType(), True),
+        StructField("file_size_bytes", LongType(), False),
+        StructField("sample_name", StringType(), True),
+        StructField("sample_number", IntegerType(), True),
+        StructField("lane", StringType(), True),
+        StructField("read_type", StringType(), True),
+        StructField("chunk_number", StringType(), True)
+    ])
+
     # 1. Extract metadata for every physical file
     file_metadata = [
         extract_file_metadata(file_path, ingestion_id)
@@ -56,7 +72,8 @@ def ingest_fastq_files(
 
     # 2. Create file metadata DataFrame
     metadata_df = spark.createDataFrame(
-        [asdict(metadata) for metadata in file_metadata]
+        [asdict(metadata) for metadata in file_metadata],
+        schema=FILE_METADATA_SCHEMA
     )
 
     # 3. Distribute file paths across Spark partitions

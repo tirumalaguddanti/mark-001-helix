@@ -1,97 +1,234 @@
 import pytest
-from pathlib import Path
-from apps.ingestion.src.utilities.fastq_reader import read_fastq
+from io import StringIO
+from contextlib import contextmanager
 
-# Project root directory
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
-# Actual FASTQ datasets
-DATA_DIR = PROJECT_ROOT / "data" / "local" / "incoming" / "ecoli"
-# DATA_DIR = PROJECT_ROOT / "data" / "local" / "incoming" / "dummy"
+from apps.ingestion.src.utilities import fastq_reader
 
 
-@pytest.mark.parametrize(
-    "filename",
-    [
-        # "Test01_L001_R1_001.fastq",
-        "DRR002018_1.fastq",
-        # "DRR002018_1.fastq.gz",
-        # "DRR002018_2.fastq",
-        # "DRR002018_2.fastq.gz",
-    ],
+VALID_FASTQ_CONTENT = (
+    "@read1\n"
+    "ACGT\n"
+    "+\n"
+    "FFFF\n"
+    "@read2\n"
+    "TGCA\n"
+    "+\n"
+    "HHHH\n"
 )
-def test_read_fastq(filename):
-
-    fastq_file = DATA_DIR / filename
-
-    # Verify that the input file exists
-    assert fastq_file.exists(), f"FASTQ file not found: {fastq_file}"
-
-    # Read FASTQ records
-    records = list(read_fastq(fastq_file))
-
-    print(f"\nRecord count: {len(records)}")
-    for record in records:
-        print(f"Identifier: {record[0]}")
-        print(f"Sequence: {record[1][:50]}")
-        print(f"Quality: {record[2][:50]}")
-        break
-
-    # Validate the output
-    assert len(records) > 0
-
-    for record in records:
-        assert len(record) == 4
-        assert record[0]  # Read identifier
-        assert record[1]  # Sequence
-        assert record[2]  # Quality header
 
 
-# import gzip
-#
-# from apps.ingestion.src.main.fastq_reader import read_fastq
-#
-#
-# def test_read_uncompressed_fastq(tmp_path):
-#
-#     fastq_file = tmp_path / "sample.fastq"
-#
-#     fastq_content = (
-#         "@READ001\n"
-#         "ACGTACGT\n"
-#         "+\n"
-#         "FFFFFFFF\n"
-#         "@READ002\n"
-#         "TGCATGCA\n"
-#         "+\n"
-#         "FFFFFFFF\n"
-#     )
-#
-#     fastq_file.write_text(fastq_content)
-#
-#     records = list(read_fastq(fastq_file))
-#
-#     assert len(records) == 2
-#     assert records[0][0] == "READ001"
-#     assert records[0][1] == "ACGTACGT"
-#     assert records[1][1] == "TGCATGCA"
-#
-#
-# def test_read_compressed_fastq(tmp_path):
-#
-#     fastq_file = tmp_path / "sample.fastq.gz"
-#
-#     fastq_content = (
-#         "@READ001\n"
-#         "ACGTACGT\n"
-#         "+\n"
-#         "FFFFFFFF\n"
-#     )
-#
-#     with gzip.open(fastq_file, "wt") as handle:
-#         handle.write(fastq_content)
-#
-#     records = list(read_fastq(fastq_file))
-#
-#     assert len(records) == 1
-#     assert records[0][1] == "ACGTACGT"
+# ---------------------------------------------------------
+# Tests for read_fastq()
+# ---------------------------------------------------------
+
+def test_read_single_fastq_record():
+
+    fastq_content = (
+        "@read1\n"
+        "ACGT\n"
+        "+\n"
+        "FFFF\n"
+    )
+
+    records = list(
+        fastq_reader.read_fastq(StringIO(fastq_content))
+    )
+
+    assert len(records) == 1
+    assert records[0] == ("read1", "ACGT", "FFFF")
+
+
+def test_read_multiple_fastq_records():
+
+    records = list(
+        fastq_reader.read_fastq(StringIO(VALID_FASTQ_CONTENT))
+    )
+
+    assert len(records) == 2
+
+    assert records[0] == ("read1", "ACGT", "FFFF")
+    assert records[1] == ("read2", "TGCA", "HHHH")
+
+
+def test_read_wrapped_fastq_record():
+
+    fastq_content = (
+        "@read1\n"
+        "AC\n"
+        "GT\n"
+        "+\n"
+        "FF\n"
+        "FF\n"
+    )
+
+    records = list(
+        fastq_reader.read_fastq(StringIO(fastq_content))
+    )
+
+    assert len(records) == 1
+    assert records[0] == ("read1", "ACGT", "FFFF")
+
+
+def test_read_empty_fastq_file():
+
+    records = list(
+        fastq_reader.read_fastq(StringIO(""))
+    )
+
+    assert records == []
+
+
+def test_read_malformed_fastq_file():
+
+    fastq_content = (
+        "@read1\n"
+        "ACGT\n"
+        "+\n"
+        "FFF\n"
+    )
+
+    with pytest.raises(ValueError):
+        list(
+            fastq_reader.read_fastq(StringIO(fastq_content))
+        )
+
+
+# ---------------------------------------------------------
+# Tests for read_fastq_partition()
+# ---------------------------------------------------------
+
+def test_read_fastq_partition_single_file(monkeypatch):
+
+    file_path = "sample.fastq"
+
+    @contextmanager
+    def mock_open_file(path):
+        yield StringIO(VALID_FASTQ_CONTENT)
+
+    monkeypatch.setattr(
+        fastq_reader,
+        "open_file",
+        mock_open_file
+    )
+
+    records = list(
+        fastq_reader.read_fastq_partition([file_path])
+    )
+
+    assert len(records) == 2
+
+    assert records[0] == (
+        file_path, 1, "read1", "ACGT", "FFFF", None
+    )
+
+    assert records[1] == (
+        file_path, 2, "read2", "TGCA", "HHHH", None
+    )
+
+
+def test_read_fastq_partition_multiple_files(monkeypatch):
+
+    file_contents = {
+        "sample1.fastq": (
+            "@read1\nACGT\n+\nFFFF\n"
+        ),
+        "sample2.fastq": (
+            "@read2\nTGCA\n+\nHHHH\n"
+        )
+    }
+
+    @contextmanager
+    def mock_open_file(path):
+        yield StringIO(file_contents[path])
+
+    monkeypatch.setattr(
+        fastq_reader,
+        "open_file",
+        mock_open_file
+    )
+
+    records = list(
+        fastq_reader.read_fastq_partition(
+            list(file_contents.keys())
+        )
+    )
+
+    assert len(records) == 2
+
+    assert records[0][0] == "sample1.fastq"
+    assert records[0][1] == 1
+
+    assert records[1][0] == "sample2.fastq"
+    assert records[1][1] == 1
+
+
+def test_read_fastq_partition_parser_failure(monkeypatch):
+
+    file_path = "invalid.fastq"
+
+    malformed_content = (
+        "@read1\n"
+        "ACGT\n"
+        "+\n"
+        "FFF\n"
+    )
+
+    @contextmanager
+    def mock_open_file(path):
+        yield StringIO(malformed_content)
+
+    monkeypatch.setattr(
+        fastq_reader,
+        "open_file",
+        mock_open_file
+    )
+
+    records = list(
+        fastq_reader.read_fastq_partition([file_path])
+    )
+
+    assert len(records) == 1
+
+    assert records[0][0] == file_path
+    assert records[0][1] is None
+    assert records[0][2] is None
+    assert records[0][3] is None
+    assert records[0][4] is None
+    assert records[0][5] is not None
+
+
+def test_read_fastq_partition_continues_after_failure(monkeypatch):
+
+    file_contents = {
+        "invalid.fastq": (
+            "@read1\nACGT\n+\nFFF\n"
+        ),
+        "valid.fastq": (
+            "@read2\nTGCA\n+\nHHHH\n"
+        )
+    }
+
+    @contextmanager
+    def mock_open_file(path):
+        yield StringIO(file_contents[path])
+
+    monkeypatch.setattr(
+        fastq_reader,
+        "open_file",
+        mock_open_file
+    )
+
+    records = list(
+        fastq_reader.read_fastq_partition(
+            list(file_contents.keys())
+        )
+    )
+
+    assert len(records) == 2
+
+    assert records[0][0] == "invalid.fastq"
+    assert records[0][5] is not None
+
+    assert records[1][0] == "valid.fastq"
+    assert records[1][1] == 1
+    assert records[1][5] is None
