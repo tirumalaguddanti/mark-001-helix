@@ -17,7 +17,7 @@ from apps.ingestion.src.main.fastq_validator import (
 )
 
 from apps.ingestion.src.utilities.fastq_reader import read_fastq_partition
-from apps.ingestion.src.utilities.metadata_extractor import extract_file_metadata
+from apps.ingestion.src.main.metadata_extractor import extract_file_metadata
 
 
 FASTQ_SCHEMA = StructType([
@@ -27,6 +27,21 @@ FASTQ_SCHEMA = StructType([
     StructField("sequence", StringType(), True),
     StructField("quality", StringType(), True),
     StructField("parse_error", StringType(), True),
+])
+
+FILE_METADATA_SCHEMA = StructType([
+    StructField("file_id", StringType(), False),
+    StructField("ingestion_id", StringType(), False),
+    StructField("file_name", StringType(), False),
+    StructField("file_path", StringType(), False),
+    StructField("file_format", StringType(), False),
+    StructField("compression", StringType(), True),
+    StructField("file_size_bytes", LongType(), False),
+    StructField("sample_name", StringType(), True),
+    StructField("sample_number", IntegerType(), True),
+    StructField("lane", StringType(), True),
+    StructField("read_type", StringType(), True),
+    StructField("chunk_number", StringType(), True)
 ])
 
 
@@ -48,21 +63,6 @@ def ingest_fastq_files(
         len(file_paths),
         num_partitions
     )
-
-    FILE_METADATA_SCHEMA = StructType([
-        StructField("file_id", StringType(), False),
-        StructField("ingestion_id", StringType(), False),
-        StructField("file_name", StringType(), False),
-        StructField("file_path", StringType(), False),
-        StructField("file_format", StringType(), False),
-        StructField("compression", StringType(), True),
-        StructField("file_size_bytes", LongType(), False),
-        StructField("sample_name", StringType(), True),
-        StructField("sample_number", IntegerType(), True),
-        StructField("lane", StringType(), True),
-        StructField("read_type", StringType(), True),
-        StructField("chunk_number", StringType(), True)
-    ])
 
     # 1. Extract metadata for every physical file
     file_metadata = [
